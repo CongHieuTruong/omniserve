@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: omniserve-config
+  namespace: omniserve
+data:
+  UPSTREAM_URL: http://vllm:8000
+  REDIS_URL: redis://redis:6379/0
+  RATE_LIMIT_REQUESTS: "60"
+  RATE_LIMIT_WINDOW_SECONDS: "60"
+  MODEL_ID: Qwen/Qwen2.5-1.5B-Instruct
+  GPU_MEMORY_UTILIZATION: "0.88"
+  MAX_MODEL_LEN: "4096"
+

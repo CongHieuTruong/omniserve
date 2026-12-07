@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: gateway/requirements-dev.txt
+      - run: pip install -r gateway/requirements-dev.txt
+      - run: pip install -r benchmarks/requirements.txt
+      - run: ruff check gateway baseline benchmarks
+      - run: pytest gateway/tests
+        env:
+          PYTHONPATH: gateway
+      - run: python -c "import runpy; runpy.run_path('benchmarks/locustfile.py')"
+      - run: python benchmarks/plot_results.py --help
+
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t omniserve-gateway:ci gateway
+      - run: docker build -t omniserve-baseline:ci baseline
+      - run: docker compose -f docker-compose.yml config -q
+      - run: docker compose -f docker-compose.baseline.yml config -q
+      - run: docker run --rm -v "$PWD:/work" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -ignore-missing-schemas /work/k8s
+
