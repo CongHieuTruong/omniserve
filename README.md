@@ -23,6 +23,15 @@ full response, and closes the upstream stream when the downstream connection
 ends. Redis errors fail closed with HTTP 503; exceeded limits return HTTP 429.
 The in-process circuit breaker rejects calls with HTTP 503 while the upstream
 is unhealthy and permits one recovery probe after its cooldown.
+The gateway uses a bounded HTTP connection pool, rejects requests over its
+in-flight limit with HTTP 503, and applies Redis sliding windows to both request
+count and estimated tokens. Requests are limited by `X-API-Key` when provided,
+otherwise by client IP; token estimates use roughly four text characters per
+token, add a fixed 256-token estimate per image, and include requested output
+tokens (`max_tokens`/`max_completion_tokens`, defaulting to 256 when omitted).
+A UUID `X-Request-ID` is returned and propagated upstream. Each completed or
+disconnected request emits one JSON log with request ID, status, gateway
+overhead, TTFT, total latency, and streamed chunk count.
 
 ## Quick start
 
@@ -171,9 +180,16 @@ and vLLM; alert rules cover KV-cache utilization, gateway time-to-first-token,
 and the vLLM waiting queue. Grafana auto-loads the provisioned datasource and
 dashboard.
 
-The rate limiter is a Redis-atomic sliding window keyed by client IP. The
-circuit breaker is process-local; for multiple gateway replicas each instance
-maintains its own breaker state.
+The rate limiter is a Redis-atomic sliding window keyed by a SHA-256 digest of
+the API key or client IP. `RATE_LIMIT_REQUESTS` and
+`RATE_LIMIT_WINDOW_SECONDS` configure the request-count window;
+`RATE_LIMIT_TOKENS_PER_MINUTE` configures the token quota over a fixed 60-second
+window. `MAX_IN_FLIGHT_REQUESTS` sets the fail-fast concurrency cap,
+`UPSTREAM_TIMEOUT` configures the upstream timeout, and `HTTP_MAX_CONNECTIONS`,
+`HTTP_MAX_KEEPALIVE_CONNECTIONS`, and `HTTP_KEEPALIVE_EXPIRY` configure the
+`httpx` pool. The breaker and in-flight cap are process-local; each gateway
+replica maintains separate state, while rate-limit counters are shared through
+Redis.
 
 ## Development
 

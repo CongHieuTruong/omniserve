@@ -54,6 +54,113 @@ def test_proxy_streams_sse_and_preserves_response_status() -> None:
     asyncio.run(scenario())
 
 
+def test_proxy_closes_upstream_stream_when_client_disconnects() -> None:
+    async def scenario() -> None:
+        upstream_closed = asyncio.Event()
+        stream_closed_callback = asyncio.Event()
+        response_started = asyncio.Event()
+
+        class HangingStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"data: {\"choices\":[{\"delta\":{\"content\":\"token\"}}]}\n\n"
+                await asyncio.Event().wait()
+
+            async def aclose(self) -> None:
+                upstream_closed.set()
+
+        async def upstream_handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=HangingStream(),
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
+        app = FastAPI()
+
+        @app.get("/proxy")
+        async def endpoint(request: Request):
+            async def on_stream_close() -> None:
+                stream_closed_callback.set()
+
+            return await proxy_request(
+                request,
+                "v1/chat/completions",
+                client,
+                "http://model",
+                CircuitBreaker(),
+                on_stream_close=on_stream_close,
+            )
+
+        request_sent = False
+
+        async def receive():
+            nonlocal request_sent
+            if not request_sent:
+                request_sent = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await response_started.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                response_started.set()
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/proxy",
+            "raw_path": b"/proxy",
+            "query_string": b"",
+            "root_path": "",
+            "headers": [],
+            "client": ("127.0.0.1", 1234),
+            "server": ("test", 80),
+        }
+
+        try:
+            await asyncio.wait_for(app(scope, receive, send), timeout=2)
+            assert upstream_closed.is_set()
+            assert stream_closed_callback.is_set()
+        finally:
+            await client.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_proxy_returns_503_and_records_timeout_failure() -> None:
+    async def scenario() -> None:
+        async def upstream_handler(_request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("upstream timed out")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
+        breaker = CircuitBreaker(failure_threshold=1)
+        app = FastAPI()
+
+        @app.get("/proxy")
+        async def endpoint(request: Request):
+            return await proxy_request(
+                request, "v1/models", client, "http://model", breaker
+            )
+
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as test_client:
+                response = await test_client.get("/proxy")
+
+            assert response.status_code == 503
+            assert "timed out" in response.json()["detail"]
+            assert breaker.failures == 1
+        finally:
+            await client.aclose()
+
+    asyncio.run(scenario())
+
+
 def test_proxy_preserves_vision_image_url_and_base64_payload() -> None:
     async def scenario() -> None:
         image_message = {

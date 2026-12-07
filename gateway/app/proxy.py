@@ -1,5 +1,7 @@
+import asyncio
 import json
 import time
+from collections.abc import AsyncIterable, Awaitable, Callable
 
 import httpx
 from fastapi import HTTPException, Request
@@ -30,6 +32,31 @@ _HOP_BY_HOP_HEADERS = {
 }
 
 
+class _ClosingStreamingResponse(StreamingResponse):
+    def __init__(
+        self,
+        content: AsyncIterable[bytes],
+        *,
+        cleanup: Callable[[], Awaitable[None]],
+        status_code: int,
+        headers: dict[str, str],
+        media_type: str | None,
+    ) -> None:
+        super().__init__(
+            content,
+            status_code=status_code,
+            headers=headers,
+            media_type=media_type,
+        )
+        self._cleanup = cleanup
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._cleanup()
+
+
 def _event_has_content(frame: bytes) -> bool:
     data = b"\n".join(
         line[5:].lstrip()
@@ -58,6 +85,7 @@ async def proxy_request(
     client: httpx.AsyncClient,
     upstream_url: str,
     breaker: CircuitBreaker,
+    on_stream_close: Callable[[], Awaitable[None]] | None = None,
 ) -> Response:
     if not await breaker.allow_request():
         REQUESTS.labels(status="circuit_open").inc()
@@ -76,10 +104,26 @@ async def proxy_request(
             and key.lower() not in {"host", "content-length"}
         },
     )
+    request_id = getattr(request.state, "request_id", None)
+    if request_id:
+        upstream_request.headers["X-Request-ID"] = request_id
+    request_started = getattr(request.state, "request_started_at", time.perf_counter())
     started = time.perf_counter()
     try:
         upstream = await client.send(upstream_request, stream=True)
+    except asyncio.CancelledError:
+        request.state.upstream_elapsed_ms = (time.perf_counter() - started) * 1000
+        await breaker.release_probe()
+        raise
+    except httpx.TimeoutException as exc:
+        request.state.upstream_elapsed_ms = (time.perf_counter() - started) * 1000
+        await breaker.record_failure()
+        REQUESTS.labels(status="503").inc()
+        raise HTTPException(
+            status_code=503, detail="model server upstream timed out"
+        ) from exc
     except httpx.HTTPError as exc:
+        request.state.upstream_elapsed_ms = (time.perf_counter() - started) * 1000
         await breaker.record_failure()
         REQUESTS.labels(status="502").inc()
         raise HTTPException(status_code=502, detail="model server request failed") from exc
@@ -106,12 +150,34 @@ async def proxy_request(
 
     REQUESTS.labels(status=str(upstream.status_code)).inc()
     if is_stream:
+        stream_completed = False
+        stream_closed = False
+
+        async def close_stream() -> None:
+            nonlocal stream_closed
+            if stream_closed:
+                return
+            stream_closed = True
+            try:
+                if not stream_completed:
+                    await breaker.release_probe()
+                request.state.upstream_elapsed_ms = (
+                    time.perf_counter() - started
+                ) * 1000
+                await upstream.aclose()
+            finally:
+                if on_stream_close is not None:
+                    await on_stream_close()
+
         async def chunks():
+            nonlocal stream_completed
             pending = bytearray()
             measured_ttft = False
-            completed = False
             try:
                 async for chunk in upstream.aiter_bytes():
+                    request.state.streamed_chunks = (
+                        getattr(request.state, "streamed_chunks", 0) + 1
+                    )
                     if not measured_ttft:
                         pending.extend(chunk)
                         while b"\n\n" in pending or b"\r\n\r\n" in pending:
@@ -124,22 +190,23 @@ async def proxy_request(
                             frame = bytes(pending[:position])
                             del pending[: position + width]
                             if _event_has_content(frame):
-                                TTFT.observe(time.perf_counter() - started)
+                                ttft_seconds = time.perf_counter() - request_started
+                                request.state.ttft_ms = ttft_seconds * 1000
+                                TTFT.observe(ttft_seconds)
                                 measured_ttft = True
                     yield chunk
-                completed = True
+                stream_completed = True
             except httpx.HTTPError:
                 await breaker.record_failure()
                 raise
             finally:
-                if not completed:
-                    await breaker.release_probe()
-                await upstream.aclose()
+                await close_stream()
             if upstream.status_code < 500:
                 await breaker.record_success()
 
-        return StreamingResponse(
+        return _ClosingStreamingResponse(
             chunks(),
+            cleanup=close_stream,
             status_code=upstream.status_code,
             headers=headers,
             media_type=None,
@@ -149,12 +216,18 @@ async def proxy_request(
     try:
         content = await upstream.aread()
         completed = True
+    except httpx.TimeoutException as exc:
+        await breaker.record_failure()
+        raise HTTPException(
+            status_code=503, detail="model server upstream timed out"
+        ) from exc
     except httpx.HTTPError:
         await breaker.record_failure()
         raise
     finally:
         if not completed:
             await breaker.release_probe()
+        request.state.upstream_elapsed_ms = (time.perf_counter() - started) * 1000
         await upstream.aclose()
     if upstream.status_code < 500:
         await breaker.record_success()
