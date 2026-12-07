@@ -42,15 +42,19 @@ Toolkit, and enough VRAM for the selected model.
 1. Copy `.env.example` to `.env`.
 2. Keep the `local-8gb` defaults for a small local model, or set a 24 GB
    profile as described below.
-3. Start the stack:
+3. Start the vLLM stack:
 
    ```sh
-   docker compose up --build
+   powershell -ExecutionPolicy Bypass -File .\scripts\switch-stack.ps1 -Engine vllm
    ```
 
-4. Check `http://localhost:8080/health`, Prometheus at
-   `http://localhost:9090`, and Grafana at `http://localhost:3000`.
-5. Send an OpenAI-compatible request:
+   The switch script first stops all services in the OmniServe Compose project,
+   including the other model engine, before starting the selected stack.
+   Choose `-Engine baseline` to run the Transformers baseline instead.
+
+   Verify `http://localhost:8080/health`, Prometheus at
+   `http://localhost:9090`, and Grafana at `http://localhost:3000`, then send
+   an OpenAI-compatible request:
 
    ```sh
    curl.exe http://localhost:8080/v1/chat/completions \
@@ -104,12 +108,12 @@ container to reach those URLs.
 
 ## Baseline A/B run
 
-Run the naive Transformers server and gateway instead of vLLM. Stop the
-primary stack first so both engines do not contend for the same GPU:
+Run the naive Transformers server and gateway instead of vLLM. The switch
+script stops the prior stack before starting the baseline, so both model
+engines are not left running on the same GPU:
 
 ```sh
-docker compose down
-docker compose -f docker-compose.baseline.yml up --build
+powershell -ExecutionPolicy Bypass -File .\scripts\switch-stack.ps1 -Engine baseline
 ```
 
 The baseline loads the same `MODEL_ID` and serves `/v1/chat/completions`.
@@ -121,20 +125,39 @@ vLLM. Run the gateway benchmark against each stack in turn:
 ```sh
 pip install -r benchmarks/requirements.txt
 # Run the sweep script from WSL or Git Bash.
-# With the vLLM stack available at localhost:8080:
-TARGET_URL=http://localhost:8080 OUTPUT_DIR=results/vllm bash benchmarks/run_sweep.sh
+# With the vLLM stack available at localhost:8080; includes vllm bench serve.
+TARGET_URL=http://localhost:8080 ENGINE=vllm \
+  PROMETHEUS_URL=http://localhost:9090 OUTPUT_DIR=results/vllm \
+  bash benchmarks/run_sweep.sh
 # With the baseline stack available at localhost:8080:
-TARGET_URL=http://localhost:8080 OUTPUT_DIR=results/baseline bash benchmarks/run_sweep.sh
-python benchmarks/plot_results.py \
+TARGET_URL=http://localhost:8080 ENGINE=baseline RUN_VLLM_BENCH=0 \
+  OUTPUT_DIR=results/baseline bash benchmarks/run_sweep.sh
+python scripts/plot_benchmark.py \
   --baseline results/baseline \
   --vllm results/vllm \
-  --output docs/images/benchmark-comparison.png
+  --output docs/images/benchmark-comparison.png \
+  --markdown docs/images/benchmark-report.md
 ```
 
-The sweep stages are 1, 5, 10, 25, 50, 75, and 100 concurrent users; each stage
-defaults to 30 seconds and can be changed with `DURATION`. Locust reports custom
-TTFT (first non-empty content event) and ITL (between content events) samples.
-Performance depends on the model, hardware, and workload.
+The sweep stages are 1, 10, 25, 50, 75, and 100 concurrent users; each stage
+defaults to 30 seconds and can be changed with `DURATION`. Locust sends every
+request through the Gateway, records TTFT at the first response byte, and
+measures ITL between content-bearing SSE events. Each stage writes a normalized
+`locust-<engine>-<users>.json` plus the standard Locust CSV files. The vLLM
+stack additionally runs `vllm bench serve --backend openai-chat` against the
+Gateway with a seeded random dataset, 256 input tokens, 128 output tokens, and
+P50/P90/P99 metrics; raw results are saved as `vllm-bench-<users>.json`.
+The sweep resolves `MODEL_ID` from the Gateway's `/v1/models` endpoint unless
+it is explicitly set. Set `RUN_VLLM_BENCH=0` to disable the supplemental
+vLLM-only run; the baseline is measured by Locust. If Prometheus is available,
+`PROMETHEUS_URL` records peak KV-cache utilization for each stage.
+
+The report includes P50/P95/P99 TTFT, P50/P95 ITL and TPOT, output token and
+request throughput, success/error percentages, and peak KV-cache utilization.
+The concurrency knee is the first stage where KV-cache reaches 90% or p95 TTFT
+rises by at least 1.5x from the previous stage; tune the factor with
+`--latency-knee-factor`. Comparisons are meaningful only with matching model,
+prompt/workload, token limits, GPU, and run duration.
 
 ### Benchmark results
 
@@ -149,9 +172,13 @@ the same.
 
 ### Demo
 
-Video demo: link not yet supplied. Dashboard provisioning files are in
-[`monitoring/grafana/provisioning`](monitoring/grafana/provisioning/); generated
-screenshots and benchmark charts belong in [`docs/images`](docs/images/).
+Video demo: link not yet supplied. A Grafana screenshot has not been captured
+from a running stack; dashboard provisioning files are in
+[`monitoring/grafana/provisioning`](monitoring/grafana/provisioning/), and
+evidence images belong in [`docs/images`](docs/images/).
+
+The serving-engine choice and 8 GiB VRAM budget are documented in
+[`docs/ADR-001-serving-engine-and-vram-budget.md`](docs/ADR-001-serving-engine-and-vram-budget.md).
 
 ## Kubernetes
 
@@ -161,17 +188,31 @@ them with:
 ```sh
 kubectl apply -f k8s/namespace.yaml
 kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/secrets.yaml
 kubectl apply -f k8s/redis.yaml
 kubectl apply -f k8s/vllm-deployment.yaml
 kubectl apply -f k8s/gateway-deployment.yaml
 kubectl apply -f k8s/gateway-hpa.yaml
+kubectl apply -f k8s/pdb.yaml
 ```
 
 Build and publish the gateway image as `omniserve-gateway:latest` (or update
 the deployment image) before applying it. The gateway HPA requires the
-Kubernetes Metrics Server. `k8s/keda-vllm-scaler.yaml` is an optional reference:
+Kubernetes Metrics Server and scales from 1 to 5 replicas on CPU and memory.
+`k8s/secrets.yaml` is intentionally empty; for a gated Hugging Face model,
+populate it with an `HF_TOKEN` using your cluster's secret-management process.
+The vLLM PDB keeps its only replica available and therefore blocks voluntary
+disruption until an operator deliberately changes the policy.
+`k8s/keda-vllm-scaler.yaml` is an optional reference:
 install KEDA and provide a reachable Prometheus service before applying it.
 Scaling vLLM also requires enough GPU capacity and should be load-tested.
+Local cluster deployment and `kubectl get pods` / `kubectl describe hpa`
+evidence have not been captured; the current development environment has no
+configured Kubernetes context or running Docker daemon.
+
+The KEDA manifest is a reference only: a vLLM replica requests one GPU, so
+horizontal scaling requires additional schedulable GPUs and should not be
+enabled on a single-GPU 8 GB machine.
 
 ## Configuration and monitoring
 
@@ -217,10 +258,12 @@ Redis.
 pip install -r gateway/requirements-dev.txt
 PYTHONPATH=gateway pytest gateway/tests
 ruff check gateway baseline benchmarks
+python -m mypy gateway/app scripts/plot_benchmark.py
 ```
 
-CI runs Ruff, gateway tests, Docker image builds, Compose configuration checks,
-and Kubernetes manifest validation.
+CI runs Ruff, targeted mypy checks, the pytest suites, Docker image builds,
+Compose configuration checks, and kubeconform validation for all manifests in
+`k8s/`.
 
 ## Already implemented
 

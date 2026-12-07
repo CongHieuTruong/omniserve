@@ -44,17 +44,30 @@ spec:
             httpGet:
               path: /health
               port: http
-            failureThreshold: 60
-            periodSeconds: 10
+            failureThreshold: 30
+            periodSeconds: 5
           readinessProbe:
             httpGet:
               path: /health
               port: http
             periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
           lifecycle:
             preStop:
               exec:
-                command: ["/bin/sh", "-c", "sleep 20"]
+                command: ["/bin/sh", "-c", "sleep 15"]
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: omniserve-secrets
+                  key: HF_TOKEN
+                  optional: true
           resources:
             requests:
               cpu: "2"

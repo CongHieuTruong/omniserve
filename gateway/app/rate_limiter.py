@@ -158,6 +158,8 @@ def estimate_request_tokens(body: bytes, default_completion_tokens: int = 256) -
         "max_completion_tokens",
         payload.get("max_tokens", default_completion_tokens if generation_request else 0),
     )
+    if completion_tokens is None:
+        completion_tokens = 0
     try:
         completion_tokens = max(0, int(completion_tokens))
     except (TypeError, ValueError):

@@ -5,6 +5,4 @@ __pycache__/
 .ruff_cache/
 *.py[cod]
 results/
-docs/images/*.png
-docs/images/*.jpg
 

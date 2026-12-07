@@ -4,7 +4,7 @@ metadata:
   name: gateway
   namespace: omniserve
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: gateway
@@ -35,6 +35,12 @@ spec:
               path: /health
               port: http
             periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
           lifecycle:
             preStop:
               exec:

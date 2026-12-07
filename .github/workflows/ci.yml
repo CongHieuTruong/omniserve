@@ -16,12 +16,15 @@ jobs:
           cache-dependency-path: gateway/requirements-dev.txt
       - run: pip install -r gateway/requirements-dev.txt
       - run: pip install -r benchmarks/requirements.txt
-      - run: ruff check gateway baseline benchmarks monitoring/gpu
-      - run: pytest gateway/tests baseline/tests monitoring/gpu/test_nvidia_smi_exporter.py
+      - run: ruff check gateway baseline benchmarks monitoring/gpu scripts
+      - run: mypy gateway/app scripts/plot_benchmark.py
+      - run: pytest gateway/tests baseline/tests monitoring/gpu/test_nvidia_smi_exporter.py benchmarks/test_plot_benchmark.py
         env:
-          PYTHONPATH: gateway:baseline:monitoring/gpu
+          PYTHONPATH: gateway:baseline:monitoring/gpu:.
       - run: python -c "import runpy; runpy.run_path('benchmarks/locustfile.py')"
+      - run: bash -n benchmarks/run_sweep.sh
       - run: python benchmarks/plot_results.py --help
+      - run: python scripts/plot_benchmark.py --help
 
   validate:
     runs-on: ubuntu-latest

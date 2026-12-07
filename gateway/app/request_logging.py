@@ -4,6 +4,7 @@ import time
 import uuid
 
 from prometheus_client import Counter, Histogram
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger("omniserve.gateway")
 REQUESTS = Counter(
@@ -15,10 +16,12 @@ GATEWAY_OVERHEAD = Histogram(
 
 
 class RequestLoggingMiddleware:
-    def __init__(self, app) -> None:
+    def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send) -> None:
+    async def __call__(
+        self, scope: Scope, receive: Receive, send: Send
+    ) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -45,7 +48,7 @@ class RequestLoggingMiddleware:
         state["request_started_at"] = started
         status_code = 500
 
-        async def send_with_request_id(message) -> None:
+        async def send_with_request_id(message: Message) -> None:
             nonlocal status_code
             if message["type"] == "http.response.start":
                 status_code = message["status"]

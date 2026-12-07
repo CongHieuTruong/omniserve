@@ -86,11 +86,14 @@ def chat_completions(payload: dict[str, Any]):
         streamer = TextIteratorStreamer(
             tokenizer, skip_prompt=True, skip_special_tokens=True
         )
-        worker = Thread(
-            target=model.generate,
-            kwargs={**inputs, **generation, "streamer": streamer},
-            daemon=True,
-        )
+        generation_result: dict[str, Any] = {}
+
+        def generate() -> None:
+            generation_result["output"] = model.generate(
+                **inputs, **generation, streamer=streamer
+            )
+
+        worker = Thread(target=generate, daemon=True)
         worker.start()
 
         def events():
@@ -101,6 +104,25 @@ def chat_completions(payload: dict[str, Any]):
                     ]
                 }
                 yield f"data: {json.dumps(data)}\n\n"
+            worker.join()
+            stream_options = payload.get("stream_options", {})
+            if (
+                isinstance(stream_options, dict)
+                and stream_options.get("include_usage")
+                and "output" in generation_result
+            ):
+                output = generation_result["output"]
+                sequences = getattr(output, "sequences", output)
+                prompt_tokens = int(inputs["input_ids"].shape[-1])
+                completion_tokens = max(
+                    0, int(sequences.shape[-1]) - prompt_tokens
+                )
+                usage = {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens,
+                }
+                yield f"data: {json.dumps({'choices': [], 'usage': usage})}\n\n"
             yield "data: [DONE]\n\n"
 
         return StreamingResponse(events(), media_type="text/event-stream")
