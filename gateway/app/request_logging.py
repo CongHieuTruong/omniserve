@@ -3,7 +3,15 @@ import logging
 import time
 import uuid
 
+from prometheus_client import Counter, Histogram
+
 logger = logging.getLogger("omniserve.gateway")
+REQUESTS = Counter(
+    "gateway_requests_total", "HTTP requests handled by the gateway", ("status",)
+)
+GATEWAY_OVERHEAD = Histogram(
+    "gateway_overhead_seconds", "Time spent by the gateway excluding upstream work"
+)
 
 
 class RequestLoggingMiddleware:
@@ -41,6 +49,7 @@ class RequestLoggingMiddleware:
             nonlocal status_code
             if message["type"] == "http.response.start":
                 status_code = message["status"]
+                REQUESTS.labels(status=str(status_code)).inc()
                 headers = [
                     (name, value)
                     for name, value in message.get("headers", [])
@@ -60,6 +69,7 @@ class RequestLoggingMiddleware:
                 if upstream_elapsed_ms is not None
                 else total_latency_ms
             )
+            GATEWAY_OVERHEAD.observe(gateway_overhead_ms / 1000)
             record = {
                 "request_id": request_id,
                 "status_code": status_code,

@@ -5,20 +5,20 @@ from collections.abc import AsyncIterable, Awaitable, Callable
 
 import httpx
 from fastapi import HTTPException, Request
-from prometheus_client import Counter, Histogram
+from prometheus_client import Gauge, Histogram
 from starlette.responses import Response, StreamingResponse
 
 from .circuit_breaker import CircuitBreaker
 
-REQUESTS = Counter(
-    "gateway_requests_total", "Requests proxied to the model server", ("status",)
-)
 TTFT = Histogram(
     "gateway_time_to_first_token_seconds", "Time until the first non-empty SSE token"
 )
 LATENCY = Histogram(
     "gateway_request_duration_seconds",
     "Time to receive the upstream response headers",
+)
+ACTIVE_STREAMS = Gauge(
+    "gateway_active_streams", "Number of open upstream SSE streams"
 )
 _HOP_BY_HOP_HEADERS = {
     "connection",
@@ -88,7 +88,6 @@ async def proxy_request(
     on_stream_close: Callable[[], Awaitable[None]] | None = None,
 ) -> Response:
     if not await breaker.allow_request():
-        REQUESTS.labels(status="circuit_open").inc()
         raise HTTPException(status_code=503, detail="model server circuit is open")
 
     body = await request.body()
@@ -118,14 +117,12 @@ async def proxy_request(
     except httpx.TimeoutException as exc:
         request.state.upstream_elapsed_ms = (time.perf_counter() - started) * 1000
         await breaker.record_failure()
-        REQUESTS.labels(status="503").inc()
         raise HTTPException(
             status_code=503, detail="model server upstream timed out"
         ) from exc
     except httpx.HTTPError as exc:
         request.state.upstream_elapsed_ms = (time.perf_counter() - started) * 1000
         await breaker.record_failure()
-        REQUESTS.labels(status="502").inc()
         raise HTTPException(status_code=502, detail="model server request failed") from exc
 
     LATENCY.observe(time.perf_counter() - started)
@@ -148,10 +145,10 @@ async def proxy_request(
         headers.setdefault("cache-control", "no-cache")
         headers.setdefault("x-accel-buffering", "no")
 
-    REQUESTS.labels(status=str(upstream.status_code)).inc()
     if is_stream:
         stream_completed = False
         stream_closed = False
+        ACTIVE_STREAMS.inc()
 
         async def close_stream() -> None:
             nonlocal stream_closed
@@ -166,8 +163,11 @@ async def proxy_request(
                 ) * 1000
                 await upstream.aclose()
             finally:
-                if on_stream_close is not None:
-                    await on_stream_close()
+                try:
+                    ACTIVE_STREAMS.dec()
+                finally:
+                    if on_stream_close is not None:
+                        await on_stream_close()
 
         async def chunks():
             nonlocal stream_completed

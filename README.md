@@ -15,7 +15,8 @@ Client
       └── vLLM OpenAI API :8000
           └── Hugging Face model weights
 
-Prometheus scrapes Gateway and vLLM; Grafana provisions a dashboard from it.
+Prometheus scrapes Gateway, vLLM, and NVIDIA GPU telemetry; Grafana provisions a
+dashboard from it.
 ```
 
 The gateway forwards `/v1/*`, streams Server-Sent Events without buffering the
@@ -175,10 +176,29 @@ Scaling vLLM also requires enough GPU capacity and should be load-tested.
 ## Configuration and monitoring
 
 Gateway settings are environment variables declared in
-[`gateway/app/config.py`](gateway/app/config.py). Prometheus scrapes the gateway
-and vLLM; alert rules cover KV-cache utilization, gateway time-to-first-token,
-and the vLLM waiting queue. Grafana auto-loads the provisioned datasource and
-dashboard.
+[`gateway/app/config.py`](gateway/app/config.py). Prometheus scrapes gateway
+HTTP status counts, open SSE streams, gateway-only overhead, the vLLM latency,
+queue, token, KV-cache, and preemption metrics, and GPU utilization, VRAM,
+temperature, and power from `dcgm-exporter`. Grafana auto-loads its datasource
+and dashboard, with sections for Concurrency & Queue, Latency Percentiles, and
+GPU & KV-Cache Saturation. The provisioned Prometheus rules alert on KV-cache
+usage above 90% for 30 seconds, vLLM p95 TTFT over 2 seconds, and a queue above
+20 requests.
+
+The default Compose stack uses NVIDIA DCGM Exporter. If DCGM telemetry is not
+available in a WSL2 environment but `nvidia-smi` works, use the lightweight
+fallback exporter instead:
+
+```sh
+docker compose down
+docker compose -f docker-compose.yml -f docker-compose.gpu-fallback.yml up --build
+```
+
+The fallback exports the same GPU utilization, framebuffer use, temperature,
+and power metric names. Sensors that `nvidia-smi` reports as unsupported are
+marked unavailable; a failed GPU query returns a failed Prometheus scrape
+rather than fabricated values. Both exporter options require NVIDIA Container
+Toolkit GPU access.
 
 The rate limiter is a Redis-atomic sliding window keyed by a SHA-256 digest of
 the API key or client IP. `RATE_LIMIT_REQUESTS` and

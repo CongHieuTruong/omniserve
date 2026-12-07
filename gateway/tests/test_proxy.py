@@ -3,7 +3,7 @@ import json
 
 import httpx
 from app.circuit_breaker import CircuitBreaker
-from app.proxy import TTFT, proxy_request
+from app.proxy import ACTIVE_STREAMS, TTFT, proxy_request
 from fastapi import FastAPI, Request
 
 
@@ -25,6 +25,12 @@ def test_proxy_streams_sse_and_preserves_response_status() -> None:
             for sample in metric.samples
             if sample.name == "gateway_time_to_first_token_seconds_count"
         )
+        before_active_streams = next(
+            sample.value
+            for metric in ACTIVE_STREAMS.collect()
+            for sample in metric.samples
+            if sample.name == "gateway_active_streams"
+        )
 
         @app.get("/proxy")
         async def endpoint(request: Request):
@@ -41,6 +47,13 @@ def test_proxy_streams_sse_and_preserves_response_status() -> None:
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("text/event-stream")
             assert response.content == b'data: {"choices":[{"delta":{"content":"token"}}]}\n\n'
+            after_active_streams = next(
+                sample.value
+                for metric in ACTIVE_STREAMS.collect()
+                for sample in metric.samples
+                if sample.name == "gateway_active_streams"
+            )
+            assert after_active_streams == before_active_streams
             after_ttft = next(
                 sample.value
                 for metric in TTFT.collect()

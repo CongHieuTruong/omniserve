@@ -14,4 +14,8 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["vllm:8000"]
+  - job_name: gpu
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gpu-exporter:9400"]
 

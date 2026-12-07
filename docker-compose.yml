@@ -80,6 +80,19 @@ services:
       retries: 5
     restart: unless-stopped
 
+  gpu-exporter:
+    image: nvidia/dcgm-exporter:4.6.1-4.8.4
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    expose:
+      - "9400"
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v2.55.1
     command:

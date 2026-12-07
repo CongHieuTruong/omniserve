@@ -16,10 +16,10 @@ jobs:
           cache-dependency-path: gateway/requirements-dev.txt
       - run: pip install -r gateway/requirements-dev.txt
       - run: pip install -r benchmarks/requirements.txt
-      - run: ruff check gateway baseline benchmarks
-      - run: pytest gateway/tests baseline/tests
+      - run: ruff check gateway baseline benchmarks monitoring/gpu
+      - run: pytest gateway/tests baseline/tests monitoring/gpu/test_nvidia_smi_exporter.py
         env:
-          PYTHONPATH: gateway:baseline
+          PYTHONPATH: gateway:baseline:monitoring/gpu
       - run: python -c "import runpy; runpy.run_path('benchmarks/locustfile.py')"
       - run: python benchmarks/plot_results.py --help
 
@@ -30,6 +30,7 @@ jobs:
       - run: docker build -t omniserve-gateway:ci gateway
       - run: docker build -t omniserve-baseline:ci baseline
       - run: docker compose -f docker-compose.yml config -q
+      - run: docker compose -f docker-compose.yml -f docker-compose.gpu-fallback.yml config -q
       - run: docker compose -f docker-compose.baseline.yml config -q
       - run: docker run --rm -v "$PWD:/work" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -ignore-missing-schemas /work/k8s
 

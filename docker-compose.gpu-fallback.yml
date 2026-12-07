@@ -1,0 +1,5 @@
+services:
+  gpu-exporter:
+    image: omniserve-nvidia-smi-exporter:local
+    build:
+      context: ./monitoring/gpu
