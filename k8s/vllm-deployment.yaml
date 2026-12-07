@@ -16,7 +16,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.6.6
+          image: vllm/vllm-openai:v0.34.0
           args:
             - --model
             - $(MODEL_ID)
@@ -24,10 +24,16 @@ spec:
             - 0.0.0.0
             - --port
             - "8000"
+            - --quantization
+            - $(MODEL_QUANTIZATION)
             - --gpu-memory-utilization
             - $(GPU_MEMORY_UTILIZATION)
             - --max-model-len
             - $(MAX_MODEL_LEN)
+            - --enable-prefix-caching
+            - --enable-per-request-metrics
+            - --dtype
+            - $(MODEL_DTYPE)
           envFrom:
             - configMapRef:
                 name: omniserve-config

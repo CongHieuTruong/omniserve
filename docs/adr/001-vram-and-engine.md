@@ -14,18 +14,25 @@ concurrency.
 ## Decision
 
 - Use vLLM's OpenAI-compatible server as the primary inference engine.
-- Keep model ID, GPU memory utilization, and maximum context length
-  configurable through environment variables.
-- Provide `Qwen/Qwen2.5-1.5B-Instruct` with a 4096-token context as the
-  conservative `local-8gb` starting profile.
-- Document `Qwen/Qwen2.5-7B-Instruct` with an 8192-token context as the
+- Pin the server image to vLLM 0.34.0, which provides the required
+  `--enable-per-request-metrics` flag.
+- Require AWQ quantization and prefix caching; enable per-request response
+  timings for OpenAI-compatible requests.
+- Keep model ID, quantization, GPU memory utilization, data type, and maximum
+  context length configurable through environment variables.
+- Provide `Qwen/Qwen2.5-3B-Instruct-AWQ`, 0.80 GPU utilization, and a
+  2048-token context as the conservative `local-8gb` starting profile.
+- Document 0.82 GPU utilization and a 4096-token context as a
   `cloud-24gb` starting profile; the operator must set these values in `.env`.
 - Retain a separate, naive Transformers server as an A/B baseline. It is not
-  intended for production throughput.
+  intended for production throughput. Its optional Qwen2.5-VL mode preprocesses
+  OpenAI image URLs and base64 data URLs using the Hugging Face processor.
 
 ## Consequences
 
 - The same gateway API can front either engine; `UPSTREAM_URL` selects it.
+- The gateway forwards OpenAI multimodal message bodies without modifying them;
+  the model engine must support the selected vision checkpoint.
 - The Compose stack requires NVIDIA Container Toolkit and compatible NVIDIA
   hardware.
 - Suggested profiles are not fit guarantees. Operators must validate model

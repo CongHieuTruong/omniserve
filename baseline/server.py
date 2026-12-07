@@ -6,20 +6,50 @@ from typing import Any
 import torch
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
+from multimodal import normalize_vision_messages
 from transformers import AutoModelForCausalLM, AutoTokenizer, TextIteratorStreamer
 
-MODEL_ID = os.getenv("MODEL_ID", "Qwen/Qwen2.5-1.5B-Instruct")
+MODEL_ID = os.getenv("MODEL_ID", "Qwen/Qwen2.5-3B-Instruct-AWQ")
+MODEL_MODE = os.getenv("MODEL_MODE", "text").lower()
 MAX_NEW_TOKENS = int(os.getenv("MAX_NEW_TOKENS", "256"))
 app = FastAPI(title="OmniServe Naive Baseline")
-tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_ID,
-    torch_dtype="auto",
-    device_map="auto",
-)
+if MODEL_MODE == "text":
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_ID,
+        torch_dtype="auto",
+        device_map="auto",
+    )
+elif MODEL_MODE == "vision":
+    from qwen_vl_utils import process_vision_info
+    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+
+    processor = AutoProcessor.from_pretrained(MODEL_ID)
+    tokenizer = processor.tokenizer
+    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+        MODEL_ID,
+        torch_dtype="auto",
+        device_map="auto",
+    )
+else:
+    raise ValueError("MODEL_MODE must be 'text' or 'vision'")
 
 
-def build_inputs(messages: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
+def build_inputs(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    if MODEL_MODE == "vision":
+        normalized_messages = normalize_vision_messages(messages)
+        prompt = processor.apply_chat_template(
+            normalized_messages, tokenize=False, add_generation_prompt=True
+        )
+        image_inputs, video_inputs = process_vision_info(normalized_messages)
+        return processor(
+            text=[prompt],
+            images=image_inputs,
+            videos=video_inputs,
+            padding=True,
+            return_tensors="pt",
+        ).to(model.device)
+
     prompt = tokenizer.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True
     )
@@ -31,12 +61,20 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/v1/models")
+def models() -> dict[str, list[dict[str, str]]]:
+    return {"object": "list", "data": [{"id": MODEL_ID, "object": "model"}]}
+
+
 @app.post("/v1/chat/completions")
 def chat_completions(payload: dict[str, Any]):
     messages = payload.get("messages")
     if not isinstance(messages, list):
         return JSONResponse({"error": "messages must be a list"}, status_code=400)
-    inputs = build_inputs(messages)
+    try:
+        inputs = build_inputs(messages)
+    except (TypeError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     generation = {
         "max_new_tokens": int(payload.get("max_tokens", MAX_NEW_TOKENS)),
         "do_sample": float(payload.get("temperature", 0.7)) > 0,

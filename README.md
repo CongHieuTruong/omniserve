@@ -45,7 +45,7 @@ Toolkit, and enough VRAM for the selected model.
    ```sh
    curl.exe http://localhost:8080/v1/chat/completions \
      -H "Content-Type: application/json" \
-     -d '{"model":"Qwen/Qwen2.5-1.5B-Instruct","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+     -d '{"model":"Qwen/Qwen2.5-3B-Instruct-AWQ","messages":[{"role":"user","content":"Hello"}],"stream":true}'
    ```
 
 The first start downloads model weights. Set `MODEL_ID` to a model available
@@ -53,27 +53,60 @@ from Hugging Face or from a mounted local cache. The GPU-enabled Compose
 configuration is not expected to start on a machine without NVIDIA GPU
 support.
 
+The vLLM service exposes `/v1/chat/completions`, `/v1/models`, `/health`, and
+`/metrics`; the gateway transparently proxies `/v1/*`, including image payloads,
+and Prometheus scrapes the engine's metrics endpoint directly. vLLM starts with
+AWQ quantization, prefix caching, and per-request timing metrics enabled. The
+last flag requires the pinned vLLM 0.34.0 image; its per-request timings are
+returned with API responses, while `/metrics` exposes aggregate Prometheus
+series ([vLLM 0.34.0 serving options](https://docs.vllm.ai/en/v0.34.0/cli/serve/)).
+
 ### VRAM profiles
 
 | Profile | Suggested model | GPU memory utilization | Max context | Notes |
 | --- | --- | ---: | ---: | --- |
-| `local-8gb` | `Qwen/Qwen2.5-1.5B-Instruct` | `0.88` | `4096` | Default `.env.example`; model size and context affect actual VRAM use. |
-| `cloud-24gb` | `Qwen/Qwen2.5-7B-Instruct` | `0.90` | `8192` | In `.env`, change `MODEL_ID`, `GPU_MEMORY_UTILIZATION`, and `MAX_MODEL_LEN`. |
+| `local-8gb` | `Qwen/Qwen2.5-3B-Instruct-AWQ` | `0.80` | `2048` | Default `.env.example`; conservative context and GPU reservation for local/WSL2 use. |
+| `cloud-24gb` | `Qwen/Qwen2.5-3B-Instruct-AWQ` | `0.82` | `4096` | Set `GPU_MEMORY_UTILIZATION` and `MAX_MODEL_LEN` in `.env`; select a larger AWQ model only after validating VRAM. |
 
 These are starting configurations, not hardware guarantees. Quantization,
 batching, context length, and GPU overhead change the usable memory.
 
+### Vision-language model
+
+The gateway does not parse or transform chat message bodies, so OpenAI
+`image_url` content (including `data:image/...;base64,...` URLs) is passed to the
+selected engine unchanged. To switch vLLM to a compatible Vision-Language model,
+set `MODEL_ID` to its checkpoint and keep `MODEL_QUANTIZATION=awq` only when
+that checkpoint is AWQ-quantized. For example:
+
+```dotenv
+MODEL_ID=Qwen/Qwen2.5-VL-3B-Instruct-AWQ
+MODEL_QUANTIZATION=awq
+MAX_MODEL_LEN=2048
+```
+
+The baseline also has an opt-in `MODEL_MODE=vision` path using Transformers'
+Qwen2.5-VL processor and `qwen-vl-utils` to decode OpenAI `image_url` inputs;
+set the same `MODEL_ID` and `MODEL_MODE=vision` in `.env` when launching the
+baseline. Use a checkpoint supported by both the selected engine and its
+quantization backend. Requests with external image URLs require the serving
+container to reach those URLs.
+
 ## Baseline A/B run
 
-Run the naive Transformers server and gateway instead of vLLM:
+Run the naive Transformers server and gateway instead of vLLM. Stop the
+primary stack first so both engines do not contend for the same GPU:
 
 ```sh
+docker compose down
 docker compose -f docker-compose.baseline.yml up --build
 ```
 
 The baseline loads the same `MODEL_ID` and serves `/v1/chat/completions`.
-Use an identical model, prompt, token limit, GPU, and concurrency sweep when
-comparing it with vLLM. Run the gateway benchmark against each stack in turn:
+The Transformers backend is intentionally a basic `TextIteratorStreamer`
+implementation without PagedAttention or continuous batching. Use an identical
+model, prompt, token limit, GPU, and concurrency sweep when comparing it with
+vLLM. Run the gateway benchmark against each stack in turn:
 
 ```sh
 pip install -r benchmarks/requirements.txt
@@ -152,3 +185,12 @@ ruff check gateway baseline benchmarks
 
 CI runs Ruff, gateway tests, Docker image builds, Compose configuration checks,
 and Kubernetes manifest validation.
+
+## Already implemented
+
+- **FR-1.2:** Separate Hugging Face/Transformers FastAPI baseline with
+  `TextIteratorStreamer` is present; its Compose file is a separate benchmark
+  stack. This pass adds runtime-selectable Qwen vision preprocessing and tests.
+- **FR-1.3 gateway passthrough:** Already present: the gateway forwards request
+  bodies unchanged. This pass adds an assertion that `image_url`/base64 payloads
+  reach the upstream unchanged.

@@ -17,9 +17,9 @@ jobs:
       - run: pip install -r gateway/requirements-dev.txt
       - run: pip install -r benchmarks/requirements.txt
       - run: ruff check gateway baseline benchmarks
-      - run: pytest gateway/tests
+      - run: pytest gateway/tests baseline/tests
         env:
-          PYTHONPATH: gateway
+          PYTHONPATH: gateway:baseline
       - run: python -c "import runpy; runpy.run_path('benchmarks/locustfile.py')"
       - run: python benchmarks/plot_results.py --help
 

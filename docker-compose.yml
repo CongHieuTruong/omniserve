@@ -1,17 +1,23 @@
 services:
   vllm:
-    image: vllm/vllm-openai:v0.6.6
+    image: vllm/vllm-openai:v0.34.0
     command:
       - --model
-      - ${MODEL_ID:-Qwen/Qwen2.5-1.5B-Instruct}
+      - ${MODEL_ID:-Qwen/Qwen2.5-3B-Instruct-AWQ}
       - --host
       - 0.0.0.0
       - --port
       - "8000"
+      - --quantization
+      - ${MODEL_QUANTIZATION:-awq}
       - --gpu-memory-utilization
-      - ${GPU_MEMORY_UTILIZATION:-0.88}
+      - ${GPU_MEMORY_UTILIZATION:-0.80}
       - --max-model-len
-      - ${MAX_MODEL_LEN:-4096}
+      - ${MAX_MODEL_LEN:-2048}
+      - --enable-prefix-caching
+      - --enable-per-request-metrics
+      - --dtype
+      - ${MODEL_DTYPE:-half}
     environment:
       HF_HOME: /root/.cache/huggingface
     volumes:

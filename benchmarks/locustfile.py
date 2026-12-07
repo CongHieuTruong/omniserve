@@ -4,7 +4,7 @@ import time
 
 from locust import HttpUser, between, task
 
-MODEL_ID = os.getenv("MODEL_ID", "Qwen/Qwen2.5-1.5B-Instruct")
+MODEL_ID = os.getenv("MODEL_ID", "Qwen/Qwen2.5-3B-Instruct-AWQ")
 PROMPT = os.getenv("BENCHMARK_PROMPT", "Explain what a sliding window rate limiter is.")
 
 

@@ -3,7 +3,8 @@ services:
     build:
       context: ./baseline
     environment:
-      MODEL_ID: ${MODEL_ID:-Qwen/Qwen2.5-1.5B-Instruct}
+      MODEL_ID: ${MODEL_ID:-Qwen/Qwen2.5-3B-Instruct-AWQ}
+      MODEL_MODE: ${MODEL_MODE:-text}
       MAX_NEW_TOKENS: ${MAX_NEW_TOKENS:-256}
     ports:
       - "8001:8000"
