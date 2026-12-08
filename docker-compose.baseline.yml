@@ -2,6 +2,8 @@ services:
   baseline:
     build:
       context: ./baseline
+      args:
+        BASELINE_REQUIREMENTS: ${BASELINE_REQUIREMENTS:-requirements.txt}
     environment:
       MODEL_ID: ${MODEL_ID:-Qwen/Qwen2.5-3B-Instruct-AWQ}
       MODEL_MODE: ${MODEL_MODE:-text}

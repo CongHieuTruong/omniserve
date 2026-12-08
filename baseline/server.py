@@ -62,7 +62,7 @@ def health() -> dict[str, str]:
 
 
 @app.get("/v1/models")
-def models() -> dict[str, list[dict[str, str]]]:
+def models() -> dict[str, Any]:
     return {"object": "list", "data": [{"id": MODEL_ID, "object": "model"}]}
 
 

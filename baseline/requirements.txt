@@ -1,7 +1,6 @@
 fastapi>=0.115,<1
-transformers>=4.49,<4.51
+transformers>=4.45,<4.48
 accelerate>=1.1,<2
 autoawq==0.2.8
-qwen-vl-utils>=0.0.14,<0.1
 uvicorn[standard]>=0.32,<1
 

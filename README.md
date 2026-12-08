@@ -100,11 +100,20 @@ MAX_MODEL_LEN=2048
 ```
 
 The baseline also has an opt-in `MODEL_MODE=vision` path using Transformers'
-Qwen2.5-VL processor and `qwen-vl-utils` to decode OpenAI `image_url` inputs;
-set the same `MODEL_ID` and `MODEL_MODE=vision` in `.env` when launching the
-baseline. Use a checkpoint supported by both the selected engine and its
-quantization backend. Requests with external image URLs require the serving
-container to reach those URLs.
+Qwen2.5-VL processor and `qwen-vl-utils` to decode OpenAI `image_url` inputs.
+Its AWQ text baseline uses Transformers 4.45–4.47 to match AutoAWQ's declared
+dependency range. Qwen2.5-VL requires a newer Transformers version, so select a
+non-AWQ vision checkpoint and the separate vision requirements in `.env`:
+
+```dotenv
+MODEL_MODE=vision
+MODEL_ID=Qwen/Qwen2.5-VL-3B-Instruct
+BASELINE_REQUIREMENTS=requirements-vision.txt
+```
+
+Rebuild the baseline after changing these values. The unquantized vision model
+has higher VRAM needs; validate it on hardware with sufficient memory. Requests
+with external image URLs require the serving container to reach those URLs.
 
 ## Baseline A/B run
 
@@ -151,6 +160,10 @@ The sweep resolves `MODEL_ID` from the Gateway's `/v1/models` endpoint unless
 it is explicitly set. Set `RUN_VLLM_BENCH=0` to disable the supplemental
 vLLM-only run; the baseline is measured by Locust. If Prometheus is available,
 `PROMETHEUS_URL` records peak KV-cache utilization for each stage.
+Set `CONCURRENCY_LEVELS="1 10"` to run selected stages and `SPAWN_RATE` to
+override the per-stage user ramp rate. The sweep stops with a non-zero exit if
+a stage records no completed chat requests; partial SSE metrics alone are not
+counted as a completed-request benchmark.
 
 The report includes P50/P95/P99 TTFT, P50/P95 ITL and TPOT, output token and
 request throughput, success/error percentages, and peak KV-cache utilization.
