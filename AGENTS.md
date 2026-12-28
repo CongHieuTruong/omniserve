@@ -13,6 +13,7 @@
 
 - Install CPU development dependencies: `pip install -r gateway/requirements-dev.txt -r benchmarks/requirements.txt`
 - Run the shared CPU-safe verification gate: `python scripts/verify.py`
+- Without benchmark dependencies, the gate reports that it skipped only the Locust import smoke; GPU/load runs stay separate.
 - Run the focused gateway tests: `PYTHONPATH=gateway pytest gateway/tests`
 - Run a GPU/Locust sweep only with an available GPU and running stack: `TARGET_URL=http://localhost:8080 ENGINE=vllm PROMETHEUS_URL=http://localhost:9090 OUTPUT_DIR=results/vllm bash benchmarks/run_sweep.sh`
 - The Python gate is cross-platform. The sweep command uses Bash/POSIX environment assignments; on Windows use Git Bash or WSL, or set the variables in PowerShell before invoking Bash.

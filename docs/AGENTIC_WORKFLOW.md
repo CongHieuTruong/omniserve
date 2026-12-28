@@ -58,6 +58,12 @@ The read-only production review covered `gateway/app/proxy.py`,
   diagnostics mixed into stdout ahead of the JSON decision. The shared runner
   now routes diagnostics to stderr, and a regression test protects the
   machine-readable hook response.
+- Local hook verification exposed two environment edge cases: mypy's stale
+  incremental cache raised an internal error, and a Python environment without
+  the optional Locust dependency could not run the benchmark import smoke.
+  The gate now runs mypy without its incremental cache and explicitly skips
+  only that smoke when Locust is unavailable; CI installs benchmark
+  requirements and continues to run it.
 - `gateway/app/proxy.py:224-226`: a non-streaming upstream body read error records
   a breaker failure but re-raises raw `httpx.HTTPError`; a `MockTransport`
   reproduction confirmed an upstream `ReadError` after HTTP 200 headers becomes

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -201,7 +202,10 @@ def _run(
     )
 
 
-def _verification_commands(quick: bool) -> list[list[str]]:
+def _verification_commands(
+    quick: bool,
+    include_locust_smoke: bool = True,
+) -> list[list[str]]:
     python = sys.executable
     commands = [
         [python, "-m", "ruff", "check", "gateway", "baseline", "benchmarks", "monitoring/gpu", "scripts"],
@@ -210,7 +214,15 @@ def _verification_commands(quick: bool) -> list[list[str]]:
         return commands
     commands.extend(
         [
-            [python, "-m", "mypy", "gateway/app", "scripts/plot_benchmark.py", "scripts/verify.py"],
+            [
+                python,
+                "-m",
+                "mypy",
+                "--no-incremental",
+                "gateway/app",
+                "scripts/plot_benchmark.py",
+                "scripts/verify.py",
+            ],
             [
                 python,
                 "-m",
@@ -221,13 +233,16 @@ def _verification_commands(quick: bool) -> list[list[str]]:
                 "monitoring/gpu/test_nvidia_smi_exporter.py",
                 "benchmarks/test_plot_benchmark.py",
             ],
+        ]
+    )
+    if include_locust_smoke:
+        commands.append(
             [
                 python,
                 "-c",
                 "import runpy; runpy.run_path('benchmarks/locustfile.py')",
-            ],
-        ]
-    )
+            ]
+        )
     return commands
 
 
@@ -235,13 +250,20 @@ def _run_verification(quick: bool, hook_output: bool = False) -> bool:
     if not _check_repository_patterns(quiet=hook_output):
         return False
 
+    include_locust_smoke = not quick and importlib.util.find_spec("locust") is not None
+    if not quick and not include_locust_smoke:
+        print(
+            "Skipping Locust import smoke; install benchmarks/requirements.txt to enable it.",
+            file=sys.stderr if hook_output else sys.stdout,
+        )
+
     environment = os.environ.copy()
     python_paths = ("gateway", "baseline", "monitoring/gpu", ".")
     environment["PYTHONPATH"] = os.pathsep.join(
         str(ROOT / entry) for entry in python_paths
     )
     passed = True
-    for command in _verification_commands(quick):
+    for command in _verification_commands(quick, include_locust_smoke):
         if hook_output:
             result = subprocess.run(
                 command,

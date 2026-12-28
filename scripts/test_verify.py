@@ -23,6 +23,28 @@ def test_hook_commands_route_output_away_from_stdout(monkeypatch, capsys) -> Non
     assert captured["stderr"] is sys.stderr
 
 
+def test_full_verification_skips_missing_locust_and_runs_other_checks(
+    monkeypatch, capsys
+) -> None:
+    commands = []
+    monkeypatch.setattr(verify, "_check_repository_patterns", lambda quiet=False: True)
+    monkeypatch.setattr(verify.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(
+        verify,
+        "_run",
+        lambda command, env=None, hook_output=False: commands.append(command) or True,
+    )
+
+    assert verify._run_verification(quick=False)
+
+    output = capsys.readouterr()
+    assert "Skipping Locust import smoke" in output.out
+    assert all("locustfile.py" not in " ".join(command) for command in commands)
+    assert any("--no-incremental" in command for command in commands)
+    assert any("pytest" in " ".join(command) for command in commands)
+    assert any("plot_results.py" in " ".join(command) for command in commands)
+
+
 def test_sensitive_path_guard_excludes_the_shared_env_example() -> None:
     assert _is_sensitive_path(".env")
     assert _is_sensitive_path("config/.env.local")
