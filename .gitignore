@@ -1,8 +1,14 @@
-.env
+.env*
+!.env.example
 .venv*/
 __pycache__/
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
 *.py[cod]
 results/
+.vscode/settings.local.json
+.gemini/antigravity/mcp_config.json
+.agents/**/mcp_config.json
+.agents/**/mcp-config*.json
 

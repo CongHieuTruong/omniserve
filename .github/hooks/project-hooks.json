@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "python scripts/verify.py --pre-tool-hook",
+        "powershell": "python scripts/verify.py --pre-tool-hook",
+        "cwd": ".",
+        "timeoutSec": 10
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "matcher": "^(?:edit|create|apply_patch|str_replace_editor)$",
+        "bash": "python scripts/verify.py --quick",
+        "powershell": "python scripts/verify.py --quick",
+        "cwd": ".",
+        "timeoutSec": 30
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "python scripts/verify.py --stop-hook",
+        "powershell": "python scripts/verify.py --stop-hook",
+        "cwd": ".",
+        "timeoutSec": 300
+      }
+    ]
+  }
+}
