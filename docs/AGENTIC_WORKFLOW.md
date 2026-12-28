@@ -49,6 +49,43 @@ parallel in those linked worktrees. Keep each agent focused on one bounded
 objective and return findings rather than large intermediate dumps. A human
 review and the read-only reviewer checklist are required before merge.
 
+## Workflow evidence
+
+These screenshots document a plan, a verified review finding, and a CI status
+snapshot. They are evidence of the displayed artifacts, not substitutes for
+reviewing the current plan, source, or live pull-request checks.
+
+### 1. Copilot plan before implementation
+
+![Copilot plan artifact for separating gateway liveness from dependency readiness](./images/1.png)
+
+The plan keeps `/health` as dependency readiness and proposes a dependency-free
+`/live` route for startup and liveness probes, with focused tests and Kubernetes
+manifest updates. This is a proposed plan, not proof that those changes were
+implemented. The artifact also states that its requested read-only subagents
+could not start because the runtime did not support the requested model. Do not
+present this screenshot as evidence of parallel subagents actually running.
+
+### 2. Copilot read-only production review
+
+![Copilot pr-reviewer finding on the pre-fix proxy baseline](./images/2.png)
+
+The `pr-reviewer` finding examines baseline commit `68bccc3` and identifies a
+Major issue at `gateway/app/proxy.py:226`: after upstream response headers
+arrive, a non-streaming body-read `httpx.HTTPError` is re-raised raw, producing
+a gateway HTTP 500. The verified fix maps non-timeout body-read errors to a
+structured HTTP 502 while preserving the exception cause, breaker accounting,
+and response cleanup. See fix commit `7b744e2` and [PR #2](https://github.com/CongHieuTruong/omniserve/pull/2).
+
+### 3. GitHub Actions status snapshot
+
+![GitHub pull-request check summary showing four successful checks and no base conflicts](./images/3.png)
+
+At capture time, the pull-request page showed four successful checks: Python
+and validation jobs for both `pull_request` and `push`, with no base-branch
+conflict reported. This image is a historical snapshot; check [PR #2](https://github.com/CongHieuTruong/omniserve/pull/2)
+for its current checks and mergeability before relying on that status.
+
 ## Real issues caught and prevented
 
 The read-only production review covered `gateway/app/proxy.py`,
