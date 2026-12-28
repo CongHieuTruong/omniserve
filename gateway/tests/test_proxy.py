@@ -174,6 +174,48 @@ def test_proxy_returns_503_and_records_timeout_failure() -> None:
     asyncio.run(scenario())
 
 
+def test_proxy_maps_upstream_body_read_error_to_502_and_closes_response() -> None:
+    async def scenario() -> None:
+        upstream_closed = asyncio.Event()
+
+        class BrokenBodyStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"partial response body"
+                raise httpx.ReadError("upstream body read failed")
+
+            async def aclose(self) -> None:
+                upstream_closed.set()
+
+        async def upstream_handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, stream=BrokenBodyStream())
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(upstream_handler))
+        breaker = CircuitBreaker(failure_threshold=1)
+        app = FastAPI()
+
+        @app.get("/proxy")
+        async def endpoint(request: Request):
+            return await proxy_request(
+                request, "v1/models", client, "http://model", breaker
+            )
+
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                base_url="http://test",
+            ) as test_client:
+                response = await test_client.get("/proxy")
+
+            assert response.status_code == 502
+            assert response.json() == {"detail": "model server request failed"}
+            assert breaker.failures == 1
+            assert upstream_closed.is_set()
+        finally:
+            await client.aclose()
+
+    asyncio.run(scenario())
+
+
 def test_proxy_preserves_vision_image_url_and_base64_payload() -> None:
     async def scenario() -> None:
         image_message = {

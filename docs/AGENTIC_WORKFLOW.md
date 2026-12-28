@@ -49,6 +49,43 @@ parallel in those linked worktrees. Keep each agent focused on one bounded
 objective and return findings rather than large intermediate dumps. A human
 review and the read-only reviewer checklist are required before merge.
 
+## Workflow evidence
+
+These screenshots document a plan, a verified review finding, and a CI status
+snapshot. They are evidence of the displayed artifacts, not substitutes for
+reviewing the current plan, source, or live pull-request checks.
+
+### 1. Copilot plan before implementation
+
+![Copilot plan artifact for separating gateway liveness from dependency readiness](./images/1.png)
+
+The plan keeps `/health` as dependency readiness and proposes a dependency-free
+`/live` route for startup and liveness probes, with focused tests and Kubernetes
+manifest updates. This is a proposed plan, not proof that those changes were
+implemented. The artifact also states that its requested read-only subagents
+could not start because the runtime did not support the requested model. Do not
+present this screenshot as evidence of parallel subagents actually running.
+
+### 2. Copilot read-only production review
+
+![Copilot pr-reviewer finding on the pre-fix proxy baseline](./images/2.png)
+
+The `pr-reviewer` finding examines baseline commit `68bccc3` and identifies a
+Major issue at `gateway/app/proxy.py:226`: after upstream response headers
+arrive, a non-streaming body-read `httpx.HTTPError` is re-raised raw, producing
+a gateway HTTP 500. The verified fix maps non-timeout body-read errors to a
+structured HTTP 502 while preserving the exception cause, breaker accounting,
+and response cleanup. See fix commit `7b744e2` and [PR #2](https://github.com/CongHieuTruong/omniserve/pull/2).
+
+### 3. GitHub Actions status snapshot
+
+![GitHub pull-request check summary showing four successful checks and no base conflicts](./images/3.png)
+
+At capture time, the pull-request page showed four successful checks: Python
+and validation jobs for both `pull_request` and `push`, with no base-branch
+conflict reported. This image is a historical snapshot; check [PR #2](https://github.com/CongHieuTruong/omniserve/pull/2)
+for its current checks and mergeability before relying on that status.
+
 ## Real issues caught and prevented
 
 The read-only production review covered `gateway/app/proxy.py`,
@@ -64,11 +101,16 @@ The read-only production review covered `gateway/app/proxy.py`,
   The gate now runs mypy without its incremental cache and explicitly skips
   only that smoke when Locust is unavailable; CI installs benchmark
   requirements and continues to run it.
-- `gateway/app/proxy.py:224-226`: a non-streaming upstream body read error records
-  a breaker failure but re-raises raw `httpx.HTTPError`; a `MockTransport`
-  reproduction confirmed an upstream `ReadError` after HTTP 200 headers becomes
-  gateway HTTP 500. Follow-up: map the read failure to a structured 502 and test
-  the response and breaker accounting.
+- `gateway/app/proxy.py`: a non-streaming upstream body read error recorded a
+  breaker failure but re-raised raw `httpx.HTTPError`; a `MockTransport`
+  reproduction confirmed an upstream `ReadError` after HTTP 200 headers became
+  gateway HTTP 500. Fixed by mapping non-timeout body-read errors to structured
+  HTTP 502 while preserving the exception cause and existing cleanup/breaker
+  handling. Regression test:
+  `gateway/tests/test_proxy.py::test_proxy_maps_upstream_body_read_error_to_502_and_closes_response`.
+  The test reproduced HTTP 500 before the fix and now verifies HTTP 502,
+  breaker-failure accounting, and upstream-response closure.
+  Fix commit: `7b744e2`; PR: [#2](https://github.com/CongHieuTruong/omniserve/pull/2).
 - `gateway/app/main.py:55-66` with `k8s/gateway-deployment.yaml:33-43`: the same
   dependency-checking `/health` route is used for readiness and liveness, so a
   Redis/model outage can trigger gateway restarts. Separate process liveness
@@ -77,8 +119,6 @@ The read-only production review covered `gateway/app/proxy.py`,
   `preStop: sleep 5` and 30-second termination grace do not guarantee draining
   long-running SSE streams.
 
-No inference, benchmark, or production gateway behavior was changed here. The
-smallest recommended follow-up is `fix/proxy-read-error-status`; the real
-fix/commit diff belongs here after that follow-up PR is implemented:
-
-`[TBD after Phase 3 PR]`
+The proxy fix was implemented on `fix/proxy-read-error-status` without changing
+inference or benchmark behavior. Its focused regression and the full
+CPU-verification gate pass; GPU and live load benchmarks were not run.
