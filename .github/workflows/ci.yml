@@ -16,7 +16,12 @@ jobs:
           cache-dependency-path: gateway/requirements-dev.txt
       - run: pip install -r gateway/requirements-dev.txt
       - run: pip install -r benchmarks/requirements.txt
+      - run: pip install -r scripts/requirements-mcp.txt
       - run: python scripts/verify.py
+      - run: mypy --follow-imports=silent scripts/safe_ops_mcp.py
+      - run: pytest scripts/test_safe_ops_mcp.py
+        env:
+          PYTHONPATH: gateway:baseline:monitoring/gpu:.
 
   validate:
     runs-on: ubuntu-latest
