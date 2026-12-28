@@ -221,9 +221,11 @@ async def proxy_request(
         raise HTTPException(
             status_code=503, detail="model server upstream timed out"
         ) from exc
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
         await breaker.record_failure()
-        raise
+        raise HTTPException(
+            status_code=502, detail="model server request failed"
+        ) from exc
     finally:
         if not completed:
             await breaker.release_probe()
