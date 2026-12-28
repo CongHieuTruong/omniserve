@@ -64,11 +64,16 @@ The read-only production review covered `gateway/app/proxy.py`,
   The gate now runs mypy without its incremental cache and explicitly skips
   only that smoke when Locust is unavailable; CI installs benchmark
   requirements and continues to run it.
-- `gateway/app/proxy.py:224-226`: a non-streaming upstream body read error records
-  a breaker failure but re-raises raw `httpx.HTTPError`; a `MockTransport`
-  reproduction confirmed an upstream `ReadError` after HTTP 200 headers becomes
-  gateway HTTP 500. Follow-up: map the read failure to a structured 502 and test
-  the response and breaker accounting.
+- `gateway/app/proxy.py`: a non-streaming upstream body read error recorded a
+  breaker failure but re-raised raw `httpx.HTTPError`; a `MockTransport`
+  reproduction confirmed an upstream `ReadError` after HTTP 200 headers became
+  gateway HTTP 500. Fixed by mapping non-timeout body-read errors to structured
+  HTTP 502 while preserving the exception cause and existing cleanup/breaker
+  handling. Regression test:
+  `gateway/tests/test_proxy.py::test_proxy_maps_upstream_body_read_error_to_502_and_closes_response`.
+  The test reproduced HTTP 500 before the fix and now verifies HTTP 502,
+  breaker-failure accounting, and upstream-response closure.
+  Fix commit: `7b744e2`; PR: [#2](https://github.com/CongHieuTruong/omniserve/pull/2).
 - `gateway/app/main.py:55-66` with `k8s/gateway-deployment.yaml:33-43`: the same
   dependency-checking `/health` route is used for readiness and liveness, so a
   Redis/model outage can trigger gateway restarts. Separate process liveness
@@ -77,8 +82,6 @@ The read-only production review covered `gateway/app/proxy.py`,
   `preStop: sleep 5` and 30-second termination grace do not guarantee draining
   long-running SSE streams.
 
-No inference, benchmark, or production gateway behavior was changed here. The
-smallest recommended follow-up is `fix/proxy-read-error-status`; the real
-fix/commit diff belongs here after that follow-up PR is implemented:
-
-`[TBD after Phase 3 PR]`
+The proxy fix was implemented on `fix/proxy-read-error-status` without changing
+inference or benchmark behavior. Its focused regression and the full
+CPU-verification gate pass; GPU and live load benchmarks were not run.
