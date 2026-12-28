@@ -8,6 +8,10 @@ rate limiting, **Prometheus/Grafana** telemetry (including an `nvidia-smi` WSL2
 fallback exporter), a **Locust + `vllm bench serve`** benchmark suite, and
 CI-validated **Kubernetes** manifests.
 
+> **Agentic engineering:** [docs/AGENTIC_WORKFLOW.md](docs/AGENTIC_WORKFLOW.md) describes the portable `AGENTS.md` baseline, scoped Copilot and Antigravity adapters, and the shared verification gate.
+> Keep plans reviewable and isolate independent work.
+> Run `python scripts/verify.py` before handing off changes.
+
 ## Architecture
 
 ```text
