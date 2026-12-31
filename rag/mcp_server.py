@@ -23,7 +23,7 @@ async def search_documents(query: str, limit: int = 5) -> dict[str, object]:
         response.raise_for_status()
     result = response.json()
     if not isinstance(result, dict):
-        raise ValueError("RAG API returned an invalid search result")
+        raise TypeError("RAG API returned an invalid search result")
     return result
 
 

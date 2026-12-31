@@ -51,7 +51,7 @@ def _request(base_url: str, endpoint: str, payload: dict[str, Any]) -> dict[str,
     except (HTTPError, URLError, TimeoutError) as exc:
         raise RuntimeError(f"Eval request {endpoint} failed: {exc}") from exc
     if not isinstance(data, dict):
-        raise RuntimeError(f"Eval endpoint {endpoint} returned invalid JSON")
+        raise TypeError(f"Eval endpoint {endpoint} returned invalid JSON")
     return data
 
 
@@ -101,7 +101,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         result = asyncio.run(evaluate(args.base_url))
-    except (RuntimeError, KeyError, ValueError) as exc:
+    except (RuntimeError, KeyError, TypeError, ValueError) as exc:
         parser.error(str(exc))
     output = json.dumps(result, indent=2)
     if args.report:

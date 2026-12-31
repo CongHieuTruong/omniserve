@@ -4,7 +4,6 @@ from uuid import UUID
 
 import asyncpg  # type: ignore[import-untyped]
 
-
 SCHEMA = """
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS rag_documents (
@@ -103,38 +102,37 @@ class DocumentStore:
         embeddings: Sequence[Sequence[float]],
     ) -> int:
         if len(chunks) != len(embeddings):
-            raise ValueError("Each document chunk must have one embedding")
-        async with self._pool.acquire() as connection:
-            async with connection.transaction():
-                await connection.execute(
-                    """
-                    INSERT INTO rag_documents (id, title) VALUES ($1, $2)
-                    ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title
-                    """,
-                    document_id,
-                    title,
-                )
-                await connection.execute(
-                    "DELETE FROM rag_chunks WHERE document_id = $1", document_id
-                )
-                await connection.executemany(
-                    """
-                    INSERT INTO rag_chunks
-                        (document_id, chunk_index, content, embedding)
-                    VALUES ($1, $2, $3, $4::vector)
-                    """,
-                    [
-                        (
-                            document_id,
-                            index,
-                            chunk,
-                            _vector_literal(embedding),
-                        )
-                        for index, (chunk, embedding) in enumerate(
-                            zip(chunks, embeddings)
-                        )
-                    ],
-                )
+            raise TypeError("Each document chunk must have one embedding")
+        async with self._pool.acquire() as connection, connection.transaction():
+            await connection.execute(
+                """
+                INSERT INTO rag_documents (id, title) VALUES ($1, $2)
+                ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title
+                """,
+                document_id,
+                title,
+            )
+            await connection.execute(
+                "DELETE FROM rag_chunks WHERE document_id = $1", document_id
+            )
+            await connection.executemany(
+                """
+                INSERT INTO rag_chunks
+                    (document_id, chunk_index, content, embedding)
+                VALUES ($1, $2, $3, $4::vector)
+                """,
+                [
+                    (
+                        document_id,
+                        index,
+                        chunk,
+                        _vector_literal(embedding),
+                    )
+                    for index, (chunk, embedding) in enumerate(
+                        zip(chunks, embeddings)
+                    )
+                ],
+            )
         return len(chunks)
 
     async def search(
