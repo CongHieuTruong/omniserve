@@ -16,6 +16,9 @@ services:
       - ${MAX_MODEL_LEN:-2048}
       - --enable-prefix-caching
       - --enable-per-request-metrics
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - hermes
       - --dtype
       - ${MODEL_DTYPE:-half}
     environment:
@@ -123,9 +126,58 @@ services:
       - prometheus
     restart: unless-stopped
 
+  rag-postgres:
+    image: pgvector/pgvector:pg16
+    profiles: ["rag"]
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${RAG_DB_PASSWORD:-rag-local-dev-only}
+    volumes:
+      - rag-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  rag-api:
+    build:
+      context: .
+      dockerfile: rag/Dockerfile
+    profiles: ["rag"]
+    environment:
+      RAG_DATABASE_URL: postgresql://rag:${RAG_DB_PASSWORD:-rag-local-dev-only}@rag-postgres:5432/rag
+      RAG_LLM_BASE_URL: http://gateway:8080/v1
+      RAG_LLM_MODEL: ${MODEL_ID:-Qwen/Qwen2.5-3B-Instruct-AWQ}
+      RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
+    ports:
+      - "${RAG_API_PORT:-8090}:8090"
+    depends_on:
+      rag-postgres:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+    restart: unless-stopped
+
+  rag-web:
+    build:
+      context: rag/web
+      dockerfile: Dockerfile
+    profiles: ["rag"]
+    environment:
+      RAG_API_URL: http://rag-api:8090
+    ports:
+      - "${RAG_WEB_PORT:-3001}:3000"
+    depends_on:
+      - rag-api
+    restart: unless-stopped
+
 volumes:
   hf-cache:
   redis-data:
   prometheus-data:
   grafana-data:
+  rag-postgres-data:
 

@@ -208,7 +208,18 @@ def _verification_commands(
 ) -> list[list[str]]:
     python = sys.executable
     commands = [
-        [python, "-m", "ruff", "check", "gateway", "baseline", "benchmarks", "monitoring/gpu", "scripts"],
+        [
+            python,
+            "-m",
+            "ruff",
+            "check",
+            "gateway",
+            "baseline",
+            "benchmarks",
+            "monitoring/gpu",
+            "rag",
+            "scripts",
+        ],
     ]
     if quick:
         return commands
@@ -220,6 +231,7 @@ def _verification_commands(
                 "mypy",
                 "--no-incremental",
                 "gateway/app",
+                "rag/app",
                 "scripts/plot_benchmark.py",
                 "scripts/verify.py",
             ],
@@ -229,6 +241,8 @@ def _verification_commands(
                 "pytest",
                 "scripts/test_verify.py",
                 "gateway/tests",
+                "rag/tests",
+                "rag/eval",
                 "baseline/tests",
                 "monitoring/gpu/test_nvidia_smi_exporter.py",
                 "benchmarks/test_plot_benchmark.py",

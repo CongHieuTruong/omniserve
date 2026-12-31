@@ -1,0 +1,36 @@
+{
+  "documents": [
+    {
+      "document_id": "143b7de2-6176-4d7b-bf9b-5edc7b266f6c",
+      "title": "Hybrid retrieval design",
+      "content": "OmniServe Hybrid RAG stores semantic vectors in pgvector and combines them with PostgreSQL full-text ranking using reciprocal rank fusion."
+    },
+    {
+      "document_id": "9e0233ec-291f-43fe-aa68-0e61f565f6cf",
+      "title": "MCP search tool",
+      "content": "The OmniServe MCP adapter exposes the search_documents tool and applies a bounded five-second HTTP timeout when calling the RAG API."
+    },
+    {
+      "document_id": "6f3ccf70-1904-4a2d-bdaf-a733fdf9db64",
+      "title": "Evaluation metrics",
+      "content": "The RAG evaluation reports retrieval hit rate, answer keyword accuracy, and chat latency percentiles including p50 and p95."
+    }
+  ],
+  "cases": [
+    {
+      "query": "How are semantic and keyword results combined?",
+      "gold_document_id": "143b7de2-6176-4d7b-bf9b-5edc7b266f6c",
+      "expected_terms": ["pgvector", "full-text"]
+    },
+    {
+      "query": "Which MCP tool searches the knowledge base?",
+      "gold_document_id": "9e0233ec-291f-43fe-aa68-0e61f565f6cf",
+      "expected_terms": ["search_documents"]
+    },
+    {
+      "query": "What metrics does the evaluator report?",
+      "gold_document_id": "6f3ccf70-1904-4a2d-bdaf-a733fdf9db64",
+      "expected_terms": ["hit rate", "p95"]
+    }
+  ]
+}

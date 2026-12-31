@@ -16,6 +16,7 @@ jobs:
           cache-dependency-path: gateway/requirements-dev.txt
       - run: pip install -r gateway/requirements-dev.txt
       - run: pip install -r benchmarks/requirements.txt
+      - run: pip install -r rag/requirements.txt
       - run: pip install -r scripts/requirements-mcp.txt
       - run: python scripts/verify.py
       - run: mypy --follow-imports=silent scripts/safe_ops_mcp.py
@@ -29,7 +30,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t omniserve-gateway:ci gateway
       - run: docker build -t omniserve-baseline:ci baseline
+      - run: docker build -t omniserve-rag:ci -f rag/Dockerfile .
+      - run: docker build -t omniserve-rag-web:ci rag/web
       - run: docker compose -f docker-compose.yml config -q
+      - run: docker compose --profile rag -f docker-compose.yml config -q
       - run: docker compose -f docker-compose.yml -f docker-compose.gpu-fallback.yml config -q
       - run: docker compose -f docker-compose.baseline.yml config -q
       - run: docker run --rm -v "$PWD:/work" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -ignore-missing-schemas /work/k8s
