@@ -29,6 +29,53 @@ Prometheus :9090 scrapes Gateway :8080, vLLM :8000, and GPU Exporter :9400;
 Grafana :3000 provisions dashboards and alert rules automatically.
 ```
 
+### Optional Hybrid RAG module
+
+The `rag` Compose profile adds a separate FastAPI service, PostgreSQL/pgvector,
+and a minimal Next.js UI without inserting RAG work into the existing model
+proxy path. It embeds Vietnamese and English text with FastEmbed
+(`intfloat/multilingual-e5-small`), stores 384-dimensional vectors, and fuses
+pgvector cosine-nearest results with PostgreSQL full-text results using
+reciprocal rank fusion.
+
+Start the standard OmniServe stack and the optional RAG services:
+
+```powershell
+docker compose --profile rag up --build
+```
+
+Open the UI at `http://localhost:3001`; the RAG API listens on
+`http://localhost:8090`. For non-demo use, set `RAG_DB_PASSWORD` before starting
+Compose and configure `RAG_LLM_API_KEY` only when the model endpoint requires it.
+The RAG chat request uses the configured local OpenAI-compatible gateway and the
+vLLM Hermes tool-call parser; the only callable model tool is the allowlisted
+`search_documents`. The standalone MCP stdio adapter exposes that same bounded
+search capability:
+
+```powershell
+$env:RAG_API_URL = "http://localhost:8090"
+python -m rag.mcp_server
+```
+
+The module contract is `POST /api/documents` to index text,
+`POST /api/search` for hybrid retrieval, and `POST /api/chat` for grounded
+answers and citations. Request validation returns `422`; database failures
+return `503`; model failures return `502` and model timeouts return `504`.
+Upstream model calls are bounded by `RAG_REQUEST_TIMEOUT_SECONDS` (default
+30 seconds), and database operations by `RAG_DATABASE_TIMEOUT_SECONDS` (default
+5 seconds). Embeddings run locally on CPU; the first startup downloads the
+configured embedding model.
+
+Run the golden-set evaluation against a started RAG stack:
+
+```powershell
+python -m rag.eval.evaluate --base-url http://localhost:8090 --report results/rag-eval.json
+```
+
+It reports retrieval hit rate, answer keyword accuracy, and chat latency p50/p95.
+The CPU-safe verification gate covers deterministic unit/API tests; live
+PostgreSQL, model, UI container, and GPU/load checks remain separate.
+
 ### Request lifecycle & protection layers
 
 1. **Request correlation & telemetry ([`request_logging.py`](gateway/app/request_logging.py)):**
